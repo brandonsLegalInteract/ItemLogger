@@ -12,6 +12,10 @@ A .NET CLI tool that provides AI agents with programmatic access to Azure DevOps
 - **State Management**: Update work item states with validation
 - **Parent-Child Linking**: Create hierarchical relationships between work items
 
+## Documentation for AI Tools
+
+This repository includes [devops_cli.md](devops_cli.md) - a comprehensive CLI reference guide designed for AI agents and tools to use as conversation context. This file provides detailed command examples and workflows that AI assistants can reference when helping users interact with the DevOps Manager CLI.
+
 ## Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
