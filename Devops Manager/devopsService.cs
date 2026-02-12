@@ -134,7 +134,8 @@ public class DevopsService
                 type = f["type"]?.ToString(),
                 alwaysRequired = f["alwaysRequired"]?.Value<bool>() ?? false,
                 defaultValue = f["defaultValue"]?.ToString(),
-                helpText = f["helpText"]?.ToString()
+                helpText = f["helpText"]?.ToString(),
+                allowedValues = f["allowedValues"]?.ToObject<string[]>() ?? Array.Empty<string>()
             })
             .Where(f => !requiredOnly || f.alwaysRequired)
             .OrderByDescending(f => f.alwaysRequired)
@@ -142,6 +143,46 @@ public class DevopsService
             .ToList();
 
         return JsonHelper.Serialize(result);
+    }
+
+    public async Task<string> GetWorkItemTypeStates(WorkItemType type)
+    {
+        var client = GetClient();
+        var typeString = type.ToApiString();
+
+        var request = new RestRequest($"/wit/workitemtypes/{typeString}/states", Method.Get);
+        request.AddQueryParameter("api-version", _config.ApiVersion);
+
+        var response = await ExecuteWithCheck(client, request);
+
+        var json = JObject.Parse(response.Content ?? "{}");
+        var states = json["value"]?.ToArray() ?? [];
+
+        var result = states
+            .Select(s => new
+            {
+                name = s["name"]?.ToString(),
+                color = s["color"]?.ToString(),
+                category = s["category"]?.ToString(),
+                validForCreation = s["category"]?.ToString() == "Proposed"
+            })
+            .OrderBy(s => s.category)
+            .ThenBy(s => s.name)
+            .ToList();
+
+        return JsonHelper.Serialize(result);
+    }
+
+    public async Task<string> GetWorkItemTypeRules(WorkItemType type)
+    {
+        var client = GetClient();
+        var typeString = type.ToApiString();
+
+        var request = new RestRequest($"/wit/workitemtypes/{typeString}/rules", Method.Get);
+        request.AddQueryParameter("api-version", _config.ApiVersion + "-preview");
+
+        var response = await ExecuteWithCheck(client, request);
+        return JsonHelper.PrettyPrint(response.Content);
     }
 
     // --- State transitions (works for any work item type) ---

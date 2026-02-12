@@ -396,12 +396,42 @@ static async Task<string> HandleUnassign(string[] args, DevopsService service)
 static async Task<string> HandleFields(string[] args, DevopsService service)
 {
     if (args.Length < 2 || IsHelpRequest(args))
-        throw new ArgumentException("Usage: fields <type> [--all]\n\n" +
-            "Show fields for a work item type (required fields by default).\n\n" +
+        throw new ArgumentException("Usage: fields <subcommand|type> [options]\n\n" +
+            "Show fields, valid states, or rules for work item types.\n\n" +
+            "Subcommands:\n" +
+            "  states <type>            Show valid states (highlights creation-valid states)\n" +
+            "  rules <type>             Show field rules and constraints\n" +
+            "  <type> [--all]           Show fields (default: required only, with allowed values)\n\n" +
             "Arguments:\n" +
-            "  type                   Work item type (feature, bug, epic, task, etc.)\n\n" +
+            "  type                     Work item type (feature, bug, epic, task, etc.)\n\n" +
             "Options:\n" +
-            "  --all                  Show all fields, not just required ones");
+            "  --all                    Show all fields, not just required ones");
+
+    var sub = args[1].ToLower();
+
+    if (sub == "states")
+    {
+        if (args.Length < 3 || IsHelpRequest(args, 2))
+            throw new ArgumentException("Usage: fields states <type>\n\n" +
+                "Show valid states for a work item type.\n" +
+                "States with validForCreation=true are allowed when creating a new item.\n\n" +
+                "Arguments:\n" +
+                "  type    Work item type (feature, bug, epic, task, userstory, etc.)");
+
+        return await service.GetWorkItemTypeStates(ParseWorkItemType(args[2]));
+    }
+
+    if (sub == "rules")
+    {
+        if (args.Length < 3 || IsHelpRequest(args, 2))
+            throw new ArgumentException("Usage: fields rules <type>\n\n" +
+                "Show field rules and constraints for a work item type.\n" +
+                "Includes conditions and actions that govern field behavior.\n\n" +
+                "Arguments:\n" +
+                "  type    Work item type (feature, bug, epic, task, userstory, etc.)");
+
+        return await service.GetWorkItemTypeRules(ParseWorkItemType(args[2]));
+    }
 
     var type = ParseWorkItemType(args[1]);
     var showAll = HasOption(args, "--all");
@@ -807,7 +837,9 @@ static void PrintHelp()
       state <id> <state>                             Set work item state
       link <parentId> <childId>                      Link parent to child
       children <parentId>                            Get child work items
-      fields <type> [--all]                            Show required fields for a type
+      fields <type> [--all]                            Show fields for a type (with allowed values)
+      fields states <type>                             Show valid states (creation guidance)
+      fields rules <type>                              Show field rules and constraints
       search "keyword" [--top N]                     Search by keyword
       comment get <id>                               Get comments on a work item
       comment add <id> --text "..."                  Add a comment
@@ -873,6 +905,8 @@ static void PrintHelp()
     Fields Examples:
       fields bug                                      Show required fields for bugs
       fields feature --all                            Show all fields for features
+      fields states userstory                         Show valid states for user stories
+      fields rules task                               Show field rules for tasks
 
     Query Examples:
       query save my-items --wiql "SELECT [System.Id] FROM WorkItems WHERE [System.AssignedTo] = @me"
