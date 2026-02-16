@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Devops_Manager;
 
@@ -74,20 +75,21 @@ static async Task<string> HandleList(string[] args, DevopsService service)
         throw new ArgumentException("Usage: list <type> [--top N] [--after yyyy-MM-dd]\n\n" +
             "List work items by type.\n\n" +
             "Arguments:\n" +
-            "  type                   Work item type (feature, bug, epic, task, etc.)\n\n" +
+            "  type                   Work item type (e.g., feature, bug, user-story, \"Test Case\")\n" +
+            "                         Use 'fields types' to discover available types\n\n" +
             "Options:\n" +
             "  --top, -top N          Maximum number of items to return (default: 20)\n" +
             "  --after, -after DATE   Only items created after this date (yyyy-MM-dd)");
 
-    var type = ParseWorkItemType(args[1]);
+    var type = NormalizeTypeName(args[1]);
     var top = GetOptionInt(args, "--top", 20);
     var after = GetOptionDate(args, "--after");
 
-    return type switch
+    return type.ToLower() switch
     {
-        WorkItemType.Feature => await service.GetFeatures(top, after),
-        WorkItemType.Bug => await service.GetBugs(top, after),
-        WorkItemType.Epic => await service.GetEpics(top, after),
+        "feature" => await service.GetFeatures(top, after),
+        "bug" => await service.GetBugs(top, after),
+        "epic" => await service.GetEpics(top, after),
         _ => await service.GetWorkItems(type, top, after)
     };
 }
@@ -109,7 +111,8 @@ static async Task<string> HandleCreate(string[] args, DevopsService service)
         throw new ArgumentException("Usage: create <type> --title \"...\" [options]\n\n" +
             "Create a new work item.\n\n" +
             "Arguments:\n" +
-            "  type                      Work item type (feature, bug, epic, task, etc.)\n\n" +
+            "  type                      Work item type (e.g., feature, bug, user-story)\n" +
+            "                            Use 'fields types' to discover available types\n\n" +
             "Options:\n" +
             "  --title, -title TEXT      Title (required)\n" +
             "  --desc, -desc TEXT        Description\n" +
@@ -118,22 +121,22 @@ static async Task<string> HandleCreate(string[] args, DevopsService service)
             "  --repro, -repro TEXT      Repro steps (bugs only)\n" +
             "  --severity, -severity LVL Severity: critical, high, medium, low (bugs only)");
 
-    var type = ParseWorkItemType(args[1]);
+    var type = NormalizeTypeName(args[1]);
     var title = GetOptionString(args, "--title")
         ?? throw new ArgumentException("--title is required for create");
     var desc = GetOptionString(args, "--desc");
     var priority = GetOptionPriority(args, "--priority");
-    var state = GetOptionState(args, "--state");
+    var state = GetOptionStateName(args, "--state");
 
-    return type switch
+    return type.ToLower() switch
     {
-        WorkItemType.Feature => await service.CreateFeature(title, desc, priority, state),
-        WorkItemType.Bug => await service.CreateBug(title,
+        "feature" => await service.CreateFeature(title, desc, priority, state),
+        "bug" => await service.CreateBug(title,
             GetOptionString(args, "--repro"),
             priority,
             GetOptionSeverity(args, "--severity"),
             state),
-        WorkItemType.Epic => await service.CreateEpic(title, desc, priority, state),
+        "epic" => await service.CreateEpic(title, desc, priority, state),
         _ => await service.CreateWorkItem(type, title, desc, priority, state)
     };
 }
@@ -144,7 +147,7 @@ static async Task<string> HandleUpdate(string[] args, DevopsService service)
         throw new ArgumentException("Usage: update <type> <id> [options]\n\n" +
             "Update an existing work item.\n\n" +
             "Arguments:\n" +
-            "  type                      Work item type\n" +
+            "  type                      Work item type (e.g., feature, bug, user-story)\n" +
             "  id                        Work item ID\n\n" +
             "Options:\n" +
             "  --title, -title TEXT      New title\n" +
@@ -154,22 +157,22 @@ static async Task<string> HandleUpdate(string[] args, DevopsService service)
             "  --repro, -repro TEXT      Repro steps (bugs only)\n" +
             "  --severity, -severity LVL Severity (bugs only)");
 
-    var type = ParseWorkItemType(args[1]);
+    var type = NormalizeTypeName(args[1]);
     var id = ParseId(args[2]);
     var title = GetOptionString(args, "--title");
     var desc = GetOptionString(args, "--desc");
     var priority = GetOptionPriority(args, "--priority");
-    var state = GetOptionState(args, "--state");
+    var state = GetOptionStateName(args, "--state");
 
-    return type switch
+    return type.ToLower() switch
     {
-        WorkItemType.Feature => await service.UpdateFeature(id, title, desc, priority, state),
-        WorkItemType.Bug => await service.UpdateBug(id, title,
+        "feature" => await service.UpdateFeature(id, title, desc, priority, state),
+        "bug" => await service.UpdateBug(id, title,
             GetOptionString(args, "--repro"),
             priority,
             GetOptionSeverity(args, "--severity"),
             state),
-        WorkItemType.Epic => await service.UpdateEpic(id, title, desc, priority, state),
+        "epic" => await service.UpdateEpic(id, title, desc, priority, state),
         _ => await service.UpdateWorkItem(type, id, title, desc, priority, state)
     };
 }
@@ -181,10 +184,11 @@ static async Task<string> HandleState(string[] args, DevopsService service)
             "Change work item state.\n\n" +
             "Arguments:\n" +
             "  id       Work item ID\n" +
-            "  state    New state (new, active, resolved, closed, removed, etc.)");
+            "  state    New state (e.g., active, in-progress, resolved, closed)\n" +
+            "           Use 'fields states <type>' to discover valid states");
 
     var id = ParseId(args[1]);
-    var state = ParseState(args[2]);
+    var state = NormalizeStateName(args[2]);
     return await service.SetWorkItemState(id, state);
 }
 
@@ -319,10 +323,10 @@ static async Task<string> HandleQueryWiql(string[] args, DevopsService service)
 
 static async Task<string> HandleQueryLegacy(string[] args, DevopsService service)
 {
-    var type = ParseWorkItemType(args[1]);
+    var type = NormalizeTypeName(args[1]);
     var stateStr = GetOptionString(args, "--state")
         ?? throw new ArgumentException("--state is required for query <type>");
-    var state = ParseState(stateStr);
+    var state = NormalizeStateName(stateStr);
     var top = GetOptionInt(args, "--top", 20);
 
     return await service.GetWorkItemsByState(type, state, top);
@@ -399,15 +403,22 @@ static async Task<string> HandleFields(string[] args, DevopsService service)
         throw new ArgumentException("Usage: fields <subcommand|type> [options]\n\n" +
             "Show fields, valid states, or rules for work item types.\n\n" +
             "Subcommands:\n" +
+            "  types                    List all available work item types for this project\n" +
             "  states <type>            Show valid states (highlights creation-valid states)\n" +
             "  rules <type>             Show field rules and constraints\n" +
             "  <type> [--all]           Show fields (default: required only, with allowed values)\n\n" +
             "Arguments:\n" +
-            "  type                     Work item type (feature, bug, epic, task, etc.)\n\n" +
+            "  type                     Work item type (e.g., feature, bug, user-story, \"Test Case\")\n" +
+            "                           Use 'fields types' to discover available types\n\n" +
             "Options:\n" +
             "  --all                    Show all fields, not just required ones");
 
     var sub = args[1].ToLower();
+
+    if (sub == "types")
+    {
+        return await service.GetWorkItemTypes();
+    }
 
     if (sub == "states")
     {
@@ -416,9 +427,10 @@ static async Task<string> HandleFields(string[] args, DevopsService service)
                 "Show valid states for a work item type.\n" +
                 "States with validForCreation=true are allowed when creating a new item.\n\n" +
                 "Arguments:\n" +
-                "  type    Work item type (feature, bug, epic, task, userstory, etc.)");
+                "  type    Work item type (e.g., feature, bug, user-story, \"Test Case\")\n" +
+                "          Use 'fields types' to discover available types");
 
-        return await service.GetWorkItemTypeStates(ParseWorkItemType(args[2]));
+        return await service.GetWorkItemTypeStates(NormalizeTypeName(args[2]));
     }
 
     if (sub == "rules")
@@ -428,12 +440,13 @@ static async Task<string> HandleFields(string[] args, DevopsService service)
                 "Show field rules and constraints for a work item type.\n" +
                 "Includes conditions and actions that govern field behavior.\n\n" +
                 "Arguments:\n" +
-                "  type    Work item type (feature, bug, epic, task, userstory, etc.)");
+                "  type    Work item type (e.g., feature, bug, user-story, \"Test Case\")\n" +
+                "          Use 'fields types' to discover available types");
 
-        return await service.GetWorkItemTypeRules(ParseWorkItemType(args[2]));
+        return await service.GetWorkItemTypeRules(NormalizeTypeName(args[2]));
     }
 
-    var type = ParseWorkItemType(args[1]);
+    var type = NormalizeTypeName(args[1]);
     var showAll = HasOption(args, "--all");
     return await service.GetWorkItemTypeFields(type, requiredOnly: !showAll);
 }
@@ -671,56 +684,122 @@ static int ParseId(string value)
     throw new ArgumentException($"Invalid ID: {value}");
 }
 
-static WorkItemType ParseWorkItemType(string value) => value.ToLower() switch
+static string NormalizeTypeName(string input)
 {
-    "bug" => WorkItemType.Bug,
-    "epic" => WorkItemType.Epic,
-    "feature" => WorkItemType.Feature,
-    "implementation" => WorkItemType.Implementation,
-    "issue" => WorkItemType.Issue,
-    "servicerequest" or "service-request" => WorkItemType.ServiceRequest,
-    "task" => WorkItemType.Task,
-    "testcase" or "test-case" => WorkItemType.TestCase,
-    "testplan" or "test-plan" => WorkItemType.TestPlan,
-    "testsuite" or "test-suite" => WorkItemType.TestSuite,
-    "userstory" or "user-story" => WorkItemType.UserStory,
-    _ => throw new ArgumentException($"Unknown work item type: {value}. Use: bug, epic, feature, implementation, issue, servicerequest, task, testcase, testplan, testsuite, userstory")
-};
+    if (string.IsNullOrWhiteSpace(input))
+        throw new ArgumentException("Work item type is required.");
 
-static WorkItemState ParseState(string value) => value.ToLower() switch
+    input = input.Trim();
+
+    // If already contains spaces, just title-case each word
+    if (input.Contains(' '))
+        return TitleCaseWords(input);
+
+    // Known compound words that cannot be split by hyphens or camelCase
+    var compoundMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["userstory"] = "User Story",
+        ["testcase"] = "Test Case",
+        ["testplan"] = "Test Plan",
+        ["testsuite"] = "Test Suite",
+        ["servicerequest"] = "Service Request",
+    };
+
+    if (compoundMap.TryGetValue(input.Replace("-", ""), out var mapped))
+        return mapped;
+
+    // Split on hyphens: "user-story" -> "User Story"
+    if (input.Contains('-'))
+        return TitleCaseWords(input.Replace('-', ' '));
+
+    // Split on camelCase boundaries: "UserStory" -> "User Story"
+    var camelSplit = Regex.Replace(input, "([a-z])([A-Z])", "$1 $2");
+    if (camelSplit.Contains(' '))
+        return TitleCaseWords(camelSplit);
+
+    // Single word: "bug" -> "Bug"
+    return TitleCaseWords(input);
+}
+
+static string NormalizeStateName(string input)
 {
-    "new" => WorkItemState.New,
-    "requiresmoreinfo" or "requires-more-info" => WorkItemState.RequiresMoreInfo,
-    "removed" => WorkItemState.Removed,
-    "requirementsgathering" or "requirements-gathering" => WorkItemState.RequirementsGathering,
-    "rgbacklog" or "rg-backlog" => WorkItemState.RgBacklog,
-    "devapproved" or "dev-approved" => WorkItemState.DevApproved,
-    "active" => WorkItemState.Active,
-    "readyfordev" or "ready-for-dev" => WorkItemState.ReadyForDev,
-    "devtodo" or "dev-to-do" => WorkItemState.DevToDo,
-    "devinprogress" or "dev-in-progress" => WorkItemState.DevInProgress,
-    "codereview" or "code-review" => WorkItemState.CodeReview,
-    "onhold" or "on-hold" => WorkItemState.OnHold,
-    "reactivated" => WorkItemState.Reactivated,
-    "awsondev" or "aws-on-dev" => WorkItemState.AwsOnDev,
-    "signedoffondev" or "signed-off-on-dev" => WorkItemState.SignedOffOnDev,
-    "awsonuat" or "aws-on-uat" => WorkItemState.AwsOnUat,
-    "signedoffonuat" or "signed-off-on-uat" => WorkItemState.SignedOffOnUat,
-    "awsonprod" or "aws-on-prod" => WorkItemState.AwsOnProd,
-    "signedoffonprod" or "signed-off-on-prod" => WorkItemState.SignedOffOnProd,
-    "awsonclientsite" or "aws-on-client-site" => WorkItemState.AwsOnClientSite,
-    "envisioning" => WorkItemState.Envisioning,
-    "inprogress" or "in-progress" => WorkItemState.InProgress,
-    "businessapproved" or "business-approved" => WorkItemState.BusinessApproved,
-    "readyforqa" or "ready-for-qa" => WorkItemState.ReadyForQa,
-    "qainprogress" or "qa-in-progress" => WorkItemState.QaInProgress,
-    "readytodeploytotestprod" or "ready-to-deploy-to-test-prod" => WorkItemState.ReadyToDeployToTestProd,
-    "readytodeploytouat" or "ready-to-deploy-to-uat" => WorkItemState.ReadyToDeployToUat,
-    "qapassed" or "qa-passed" => WorkItemState.QaPassed,
-    "resolved" => WorkItemState.Resolved,
-    "closed" => WorkItemState.Closed,
-    _ => throw new ArgumentException($"Unknown state: {value}.")
-};
+    if (string.IsNullOrWhiteSpace(input))
+        throw new ArgumentException("State is required.");
+
+    input = input.Trim();
+
+    // If already contains spaces, title-case and fix abbreviations
+    if (input.Contains(' '))
+        return FixAbbreviations(TitleCaseWords(input));
+
+    // Known compound states that need special handling (backward compat)
+    var compoundMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["requiresmoreinfo"] = "Requires More Info",
+        ["requirementsgathering"] = "Requirements Gathering",
+        ["rgbacklog"] = "RG Backlog",
+        ["devapproved"] = "Dev Approved",
+        ["readyfordev"] = "Ready for Dev",
+        ["devtodo"] = "Dev To Do",
+        ["devinprogress"] = "Dev In Progress",
+        ["codereview"] = "Code Review",
+        ["onhold"] = "On Hold",
+        ["awsondev"] = "AWS (on Dev)",
+        ["signedoffondev"] = "Signed off on Dev",
+        ["awsonuat"] = "AWS (on UAT)",
+        ["signedoffonuat"] = "Signed off on UAT",
+        ["awsonprod"] = "AWS (on Prod)",
+        ["signedoffonprod"] = "Signed off on Prod",
+        ["awsonclientsite"] = "AWS (on Client Site)",
+        ["inprogress"] = "In Progress",
+        ["businessapproved"] = "Business Approved",
+        ["readyforqa"] = "Ready For QA",
+        ["qainprogress"] = "QA In Progress",
+        ["readytodeploytotestprod"] = "Ready to Deploy to Test/Prod",
+        ["readytodeploytouat"] = "Ready to Deploy to UAT",
+        ["qapassed"] = "QA Passed",
+    };
+
+    if (compoundMap.TryGetValue(input.Replace("-", ""), out var mapped))
+        return mapped;
+
+    // Split on hyphens: "in-progress" -> "In Progress"
+    if (input.Contains('-'))
+        return FixAbbreviations(TitleCaseWords(input.Replace('-', ' ')));
+
+    // Split on camelCase: "InProgress" -> "In Progress"
+    var camelSplit = Regex.Replace(input, "([a-z])([A-Z])", "$1 $2");
+    if (camelSplit.Contains(' '))
+        return FixAbbreviations(TitleCaseWords(camelSplit));
+
+    // Single word: "active" -> "Active"
+    return FixAbbreviations(TitleCaseWords(input));
+}
+
+static string TitleCaseWords(string input)
+{
+    return string.Join(" ", input.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Select(w => char.ToUpper(w[0]) + w[1..].ToLower()));
+}
+
+static string FixAbbreviations(string input)
+{
+    // Fix known abbreviations that should remain uppercase
+    var abbreviations = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Qa"] = "QA", ["Uat"] = "UAT", ["Aws"] = "AWS", ["Rg"] = "RG"
+    };
+
+    foreach (var (wrong, correct) in abbreviations)
+    {
+        input = input.Replace($" {wrong} ", $" {correct} ")
+                     .Replace($" {wrong}", $" {correct}");
+        if (input.StartsWith(wrong))
+            input = correct + input[wrong.Length..];
+    }
+
+    return input;
+}
 
 static Priority ParsePriority(string value) => value.ToLower() switch
 {
@@ -807,10 +886,10 @@ static Priority? GetOptionPriority(string[] args, string option)
     return value is null ? null : ParsePriority(value);
 }
 
-static WorkItemState? GetOptionState(string[] args, string option)
+static string? GetOptionStateName(string[] args, string option)
 {
     var value = GetOptionString(args, option);
-    return value is null ? null : ParseState(value);
+    return value is null ? null : NormalizeStateName(value);
 }
 
 static BugSeverity? GetOptionSeverity(string[] args, string option)
@@ -837,6 +916,7 @@ static void PrintHelp()
       state <id> <state>                             Set work item state
       link <parentId> <childId>                      Link parent to child
       children <parentId>                            Get child work items
+      fields types                                       List available work item types
       fields <type> [--all]                            Show fields for a type (with allowed values)
       fields states <type>                             Show valid states (creation guidance)
       fields rules <type>                              Show field rules and constraints
@@ -876,8 +956,10 @@ static void PrintHelp()
       wiki create <path> (--content "..." | --file <path>) [--comment]  Create or update wiki page
       wiki delete <path> [--comment]                 Delete a wiki page
 
-    Types: feature, bug, epic, implementation, issue, servicerequest, task, testcase, testplan, testsuite, userstory
-    States: new, requiresmoreinfo, removed, requirementsgathering, rgbacklog, devapproved, active, readyfordev, devtodo, devinprogress, codereview, onhold, reactivated, awsondev, signedoffondev, awsonuat, signedoffonuat, awsonprod, signedoffonprod, awsonclientsite, envisioning, inprogress, businessapproved, readyforqa, qainprogress, readytodeploytotestprod, readytodeploytouat, qapassed, resolved, closed
+    Types: Use any type from your project. Run 'fields types' to discover available types.
+           Input formats: feature, user-story, UserStory, "User Story"
+    States: Use any state valid for your type. Run 'fields states <type>' to discover them.
+            Input formats: active, in-progress, InProgress, "In Progress"
     Priority: 1, 2, 3, 4
     Severity (bugs): critical, high, medium, low
 
@@ -903,9 +985,10 @@ static void PrintHelp()
       assign 42 --user "John Doe"
 
     Fields Examples:
+      fields types                                    List all work item types for this project
       fields bug                                      Show required fields for bugs
       fields feature --all                            Show all fields for features
-      fields states userstory                         Show valid states for user stories
+      fields states user-story                        Show valid states for user stories
       fields rules task                               Show field rules for tasks
 
     Query Examples:

@@ -30,29 +30,29 @@ public class DevopsService
     // --- Features (Agile) ---
 
     public async Task<string> GetFeatures(int top = 20, DateTime? afterDate = null)
-        => await GetWorkItemsByType(WorkItemType.Feature, top, afterDate);
+        => await GetWorkItemsByType("Feature", top, afterDate);
 
     public async Task<T?> GetFeatures<T>(int top = 20, DateTime? afterDate = null)
         => JsonHelper.Deserialize<T>(await GetFeatures(top, afterDate));
 
     public async Task<string> CreateFeature(string title, string? description = null,
-        Priority? priority = null, WorkItemState? state = null)
-        => await CreateWorkItem(WorkItemType.Feature, title, description, priority: priority, state: state);
+        Priority? priority = null, string? state = null)
+        => await CreateWorkItem("Feature", title, description, priority: priority, state: state);
 
     public async Task<string> UpdateFeature(int id, string? title = null, string? description = null,
-        Priority? priority = null, WorkItemState? state = null)
+        Priority? priority = null, string? state = null)
         => await UpdateWorkItem(id, title, description, priority: priority, state: state);
 
     // --- Bugs (Agile) ---
 
     public async Task<string> GetBugs(int top = 20, DateTime? afterDate = null)
-        => await GetWorkItemsByType(WorkItemType.Bug, top, afterDate);
+        => await GetWorkItemsByType("Bug", top, afterDate);
 
     public async Task<T?> GetBugs<T>(int top = 20, DateTime? afterDate = null)
         => JsonHelper.Deserialize<T>(await GetBugs(top, afterDate));
 
     public async Task<string> CreateBug(string title, string? reproSteps = null,
-        Priority? priority = null, BugSeverity? severity = null, WorkItemState? state = null)
+        Priority? priority = null, BugSeverity? severity = null, string? state = null)
     {
         var fields = BuildPatchFields(title, state: state, priority: priority);
         if (reproSteps is not null)
@@ -60,11 +60,11 @@ public class DevopsService
         if (severity.HasValue)
             fields.Add(PatchOp("add", "/fields/Microsoft.VSTS.Common.Severity", severity.Value.ToApiString()));
 
-        return await CreateWorkItemRaw(WorkItemType.Bug, fields);
+        return await CreateWorkItemRaw("Bug", fields);
     }
 
     public async Task<string> UpdateBug(int id, string? title = null, string? reproSteps = null,
-        Priority? priority = null, BugSeverity? severity = null, WorkItemState? state = null)
+        Priority? priority = null, BugSeverity? severity = null, string? state = null)
     {
         var fields = BuildPatchFields(title, state: state, priority: priority);
         if (reproSteps is not null)
@@ -78,46 +78,45 @@ public class DevopsService
     // --- Epics (Agile) ---
 
     public async Task<string> GetEpics(int top = 20, DateTime? afterDate = null)
-        => await GetWorkItemsByType(WorkItemType.Epic, top, afterDate);
+        => await GetWorkItemsByType("Epic", top, afterDate);
 
     public async Task<T?> GetEpics<T>(int top = 20, DateTime? afterDate = null)
         => JsonHelper.Deserialize<T>(await GetEpics(top, afterDate));
 
     public async Task<string> CreateEpic(string title, string? description = null,
-        Priority? priority = null, WorkItemState? state = null)
-        => await CreateWorkItem(WorkItemType.Epic, title, description, priority: priority, state: state);
+        Priority? priority = null, string? state = null)
+        => await CreateWorkItem("Epic", title, description, priority: priority, state: state);
 
     public async Task<string> UpdateEpic(int id, string? title = null, string? description = null,
-        Priority? priority = null, WorkItemState? state = null)
+        Priority? priority = null, string? state = null)
         => await UpdateWorkItem(id, title, description, priority: priority, state: state);
 
     // --- Generic work item operations (for any type) ---
 
-    public async Task<string> GetWorkItems(WorkItemType type, int top = 20, DateTime? afterDate = null)
+    public async Task<string> GetWorkItems(string type, int top = 20, DateTime? afterDate = null)
         => await GetWorkItemsByType(type, top, afterDate);
 
-    public async Task<T?> GetWorkItems<T>(WorkItemType type, int top = 20, DateTime? afterDate = null)
+    public async Task<T?> GetWorkItems<T>(string type, int top = 20, DateTime? afterDate = null)
         => JsonHelper.Deserialize<T>(await GetWorkItems(type, top, afterDate));
 
-    public async Task<string> CreateWorkItem(WorkItemType type, string title, string? description = null,
-        Priority? priority = null, WorkItemState? state = null)
+    public async Task<string> CreateWorkItem(string type, string title, string? description = null,
+        Priority? priority = null, string? state = null)
     {
         var fields = BuildPatchFields(title, description, state: state, priority: priority);
         return await CreateWorkItemRaw(type, fields);
     }
 
-    public async Task<string> UpdateWorkItem(WorkItemType type, int id, string? title = null,
-        string? description = null, Priority? priority = null, WorkItemState? state = null)
+    public async Task<string> UpdateWorkItem(string type, int id, string? title = null,
+        string? description = null, Priority? priority = null, string? state = null)
         => await UpdateWorkItem(id, title, description, priority, state);
 
     // --- Work Item Type Fields ---
 
-    public async Task<string> GetWorkItemTypeFields(WorkItemType type, bool requiredOnly = true)
+    public async Task<string> GetWorkItemTypeFields(string type, bool requiredOnly = true)
     {
         var client = GetClient();
-        var typeString = type.ToApiString();
 
-        var request = new RestRequest($"/wit/workitemtypes/{typeString}/fields", Method.Get);
+        var request = new RestRequest($"/wit/workitemtypes/{type}/fields", Method.Get);
         request.AddQueryParameter("api-version", _config.ApiVersion);
         request.AddQueryParameter("$expand", "all");
 
@@ -145,12 +144,11 @@ public class DevopsService
         return JsonHelper.Serialize(result);
     }
 
-    public async Task<string> GetWorkItemTypeStates(WorkItemType type)
+    public async Task<string> GetWorkItemTypeStates(string type)
     {
         var client = GetClient();
-        var typeString = type.ToApiString();
 
-        var request = new RestRequest($"/wit/workitemtypes/{typeString}/states", Method.Get);
+        var request = new RestRequest($"/wit/workitemtypes/{type}/states", Method.Get);
         request.AddQueryParameter("api-version", _config.ApiVersion);
 
         var response = await ExecuteWithCheck(client, request);
@@ -173,34 +171,57 @@ public class DevopsService
         return JsonHelper.Serialize(result);
     }
 
-    public async Task<string> GetWorkItemTypeRules(WorkItemType type)
+    public async Task<string> GetWorkItemTypeRules(string type)
     {
         var client = GetClient();
-        var typeString = type.ToApiString();
 
-        var request = new RestRequest($"/wit/workitemtypes/{typeString}/rules", Method.Get);
+        var request = new RestRequest($"/wit/workitemtypes/{type}/rules", Method.Get);
         request.AddQueryParameter("api-version", _config.ApiVersion + "-preview");
 
         var response = await ExecuteWithCheck(client, request);
         return JsonHelper.PrettyPrint(response.Content);
     }
 
+    public async Task<string> GetWorkItemTypes()
+    {
+        var client = GetClient();
+
+        var request = new RestRequest("/wit/workitemtypes", Method.Get);
+        request.AddQueryParameter("api-version", _config.ApiVersion);
+
+        var response = await ExecuteWithCheck(client, request);
+
+        var json = JObject.Parse(response.Content ?? "{}");
+        var types = json["value"]?.ToArray() ?? [];
+
+        var result = types
+            .Select(t => new
+            {
+                name = t["name"]?.ToString(),
+                description = t["description"]?.ToString()
+            })
+            .OrderBy(t => t.name)
+            .ToList();
+
+        return JsonHelper.Serialize(result);
+    }
+
     // --- State transitions (works for any work item type) ---
 
-    public async Task<string> SetWorkItemState(int id, WorkItemState state)
-        => await UpdateWorkItemRaw(id, [PatchOp("replace", "/fields/System.State", state.ToApiString())]);
+    public async Task<string> SetWorkItemState(int id, string state)
+        => await UpdateWorkItemRaw(id, [PatchOp("replace", "/fields/System.State", state)]);
 
     public async Task<string> ActivateWorkItem(int id)
-        => await SetWorkItemState(id, WorkItemState.Active);
+        => await SetWorkItemState(id, "Active");
 
     public async Task<string> ResolveWorkItem(int id)
-        => await SetWorkItemState(id, WorkItemState.Resolved);
+        => await SetWorkItemState(id, "Resolved");
 
     public async Task<string> CloseWorkItem(int id)
-        => await SetWorkItemState(id, WorkItemState.Closed);
+        => await SetWorkItemState(id, "Closed");
 
     public async Task<string> RemoveWorkItem(int id)
-        => await SetWorkItemState(id, WorkItemState.Removed);
+        => await SetWorkItemState(id, "Removed");
 
     // --- Linking & Hierarchy ---
 
@@ -253,7 +274,7 @@ public class DevopsService
 
     // --- Querying ---
 
-    public async Task<string> GetWorkItemsByState(WorkItemType type, WorkItemState state, int top = 20)
+    public async Task<string> GetWorkItemsByState(string type, string state, int top = 20)
     {
         var client = GetClient();
 
@@ -264,8 +285,8 @@ public class DevopsService
         {
             query = "SELECT [System.Id] " +
                     "FROM WorkItems " +
-                    $"WHERE [System.WorkItemType] = '{type.ToApiString()}' " +
-                    $"AND [System.State] = '{state.ToApiString()}' " +
+                    $"WHERE [System.WorkItemType] = '{type.Replace("'", "''")}' " +
+                    $"AND [System.State] = '{state.Replace("'", "''")}' " +
                     "ORDER BY [System.Id] DESC"
         });
 
@@ -1158,7 +1179,7 @@ public class DevopsService
 
     // --- Private helpers ---
 
-    private async Task<string> GetWorkItemsByType(WorkItemType workItemType, int top, DateTime? afterDate)
+    private async Task<string> GetWorkItemsByType(string workItemType, int top, DateTime? afterDate)
     {
         var ids = await GetWorkItemIds(workItemType, top, afterDate);
         if (ids.Length == 0)
@@ -1167,7 +1188,7 @@ public class DevopsService
         return await GetWorkItemsByIds(ids, "System.Id", "System.Title", "System.State");
     }
 
-    private async Task<int[]> GetWorkItemIds(WorkItemType workItemType, int top, DateTime? afterDate)
+    private async Task<int[]> GetWorkItemIds(string workItemType, int top, DateTime? afterDate)
     {
         var client = GetClient();
 
@@ -1175,7 +1196,6 @@ public class DevopsService
         request.AddQueryParameter("api-version", _config.ApiVersion);
         request.AddQueryParameter("$top", top.ToString());
 
-        var typeString = workItemType.ToApiString();
         var dateFilter = afterDate.HasValue
             ? $" AND [System.CreatedDate] >= '{afterDate.Value:yyyy-MM-dd}'"
             : "";
@@ -1184,7 +1204,7 @@ public class DevopsService
         {
             query = "SELECT [System.Id] " +
                     "FROM WorkItems " +
-                    $"WHERE [System.WorkItemType] = '{typeString}'{dateFilter} " +
+                    $"WHERE [System.WorkItemType] = '{workItemType.Replace("'", "''")}'{dateFilter} " +
                     "ORDER BY [System.Id] DESC"
         });
 
@@ -1193,12 +1213,11 @@ public class DevopsService
         return ids.Select(id => id.Value<int>()).ToArray();
     }
 
-    private async Task<string> CreateWorkItemRaw(WorkItemType workItemType, List<object> patchFields)
+    private async Task<string> CreateWorkItemRaw(string workItemType, List<object> patchFields)
     {
         var client = GetClient();
 
-        var typeString = workItemType.ToApiString();
-        var request = new RestRequest($"/wit/workitems/${typeString}", Method.Post);
+        var request = new RestRequest($"/wit/workitems/${workItemType}", Method.Post);
         request.AddQueryParameter("api-version", _config.ApiVersion);
         request.AddHeader("Content-Type", "application/json-patch+json");
         request.AddJsonBody(patchFields);
@@ -1208,7 +1227,7 @@ public class DevopsService
     }
 
     private async Task<string> UpdateWorkItem(int id, string? title = null,
-        string? description = null, Priority? priority = null, WorkItemState? state = null)
+        string? description = null, Priority? priority = null, string? state = null)
     {
         var fields = BuildPatchFields(title, description, state: state, priority: priority);
         return await UpdateWorkItemRaw(id, fields);
@@ -1231,7 +1250,7 @@ public class DevopsService
     }
 
     private static List<object> BuildPatchFields(string? title = null, string? description = null,
-        WorkItemState? state = null, Priority? priority = null)
+        string? state = null, Priority? priority = null)
     {
         var fields = new List<object>();
         var op = title is not null ? "add" : "replace";
@@ -1240,8 +1259,8 @@ public class DevopsService
             fields.Add(PatchOp(op, "/fields/System.Title", title));
         if (description is not null)
             fields.Add(PatchOp(op, "/fields/System.Description", description));
-        if (state.HasValue)
-            fields.Add(PatchOp(op, "/fields/System.State", state.Value.ToApiString()));
+        if (state is not null)
+            fields.Add(PatchOp(op, "/fields/System.State", state));
         if (priority.HasValue)
             fields.Add(PatchOp(op, "/fields/Microsoft.VSTS.Common.Priority", (int)priority.Value));
 
