@@ -1,361 +1,303 @@
 # DevOps Manager CLI
 
-A .NET CLI tool that provides AI agents with programmatic access to Azure DevOps. Exposes work item management (CRUD, linking, search, WIQL), wiki operations (tree traversal, content search, caching), attachments, and queries through simple shell commands. Built with RestSharp and designed to be invoked like npm or dotnet commands.
+A CLI for Azure DevOps designed to be invoked by AI agents and shell scripts as a programmatic interface — like `npm`, `gh`, or `az`. Wraps work item management (CRUD, linking, search, WIQL), wiki operations, attachments, and queries behind a single `devops` command.
 
-## Features
+Two implementations live side by side:
 
-- **Work Item Management**: Create, read, update, delete, and link work items (Features, User Stories, Bugs, Tasks, Epics)
-- **WIQL Queries**: Execute raw WIQL or saved queries for advanced filtering
-- **Wiki Operations**: Recursive page traversal, content search, and intelligent caching
-- **Attachment Handling**: Upload, download, and link files to work items with automatic MIME detection
-- **Search**: Full-text search across work item titles
-- **State Management**: Update work item states with validation
-- **Parent-Child Linking**: Create hierarchical relationships between work items
+- **`devops-go/`** — Go port (active version). ~12 MB stripped binary, single executable, fast cold start, OAuth or PAT auth.
+- **`Devops Manager/`** — original .NET 10 implementation, still maintained.
+
+Both deploy as `devops.exe` on PATH; whichever was published last wins.
 
 ## Documentation for AI Tools
 
-This repository includes [devops_cli.md](devops_cli.md) - a comprehensive CLI reference guide designed for AI agents and tools to use as conversation context. This file provides detailed command examples and workflows that AI assistants can reference when helping users interact with the DevOps Manager CLI.
+[devops_cli.md](devops_cli.md) — comprehensive command reference designed for AI agents to load as conversation context.
 
-## Prerequisites
+---
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
-- Azure DevOps organization with API access
-- Personal Access Token (PAT) with appropriate permissions
+## Quick start (Go version)
 
-## Installation
-
-### 1. Clone the repository
+### 1. Build & deploy
 
 ```bash
-git clone <repository-url>
-cd ItemLogger
+cd devops-go
+publish.bat                 # builds, copies to %USERPROFILE%\.local\publish, adds to PATH
 ```
 
-### 2. Restore dependencies
+Or use the **Deploy Go Binary** JetBrains run configuration in `.idea/runConfigurations/`.
+
+After the first deploy, restart your terminal so the new PATH is picked up.
+
+### 2. Configure
+
+On first run, the CLI auto-creates a config template at `%AppData%\devops\config.json`:
+
+```json
+{
+  "organization": "your-org",
+  "project": "Your Project",
+  "personalAccessToken": "",
+  "apiVersion": "7.1",
+  "wikiProject": "optional-wiki-project",
+  "wikiIdentifier": "optional-wiki-id"
+}
+```
+
+Fill in `organization` and `project` (required). Auth is handled separately — see below.
+
+### 3. Authenticate (pick one)
+
+**Option A — OAuth (recommended).** Leave `personalAccessToken` blank. Sign in via any of:
+
+```bash
+az login                    # Azure CLI (most common)
+azd auth login              # Azure Developer CLI
+Connect-AzAccount           # Az PowerShell
+```
+
+`devops` will reuse your existing Microsoft session via `azidentity.DefaultAzureCredential`. No app registration, no portal trip, no PAT to rotate. Run `devops whoami` to confirm.
+
+> **Note:** Visual Studio / VS Code login alone is **not** sufficient — Microsoft removed those from the default credential chain in 2023. Install Azure CLI and run `az login`.
+
+**Option B — Personal Access Token.** Set `personalAccessToken` in the config file, or set the `DEVOPS_PAT` environment variable. PAT scopes needed: Work Items (Read/Write), Wiki (Read/Write).
+
+### 4. Verify
+
+```bash
+devops whoami
+# auth mode: oauth
+# user:      Your Name
+# account:   you@yourcompany.com
+```
+
+---
+
+## Command reference
+
+Run `devops --help` or `devops <command> --help` for full syntax.
+
+### Work items
+
+```bash
+# List by type
+devops list bug --top 10
+devops list bug --after 2025-01-01 --before 2025-02-01
+devops list "User Story"          # spaces work; user-story / userStory also work
+
+# Get a single item with all fields & relations
+devops get 42
+
+# Create
+devops create bug --title "Login fails" --severity high --priority 1
+devops create feature --title "OAuth support" --desc "Add OIDC..."
+devops create user-story --title "As a user..." --state "Ready for Dev"
+
+# Update
+devops update bug 42 --title "New title" --severity critical
+devops update feature 100 --priority 2
+
+# Change state
+devops state 42 active
+devops state 42 "Code Review"
+
+# Hierarchy
+devops link 10 42                 # 42 becomes a child of 10
+devops children 10
+
+# Assignment
+devops assign 42 --user "you@company.com"
+devops unassign 42
+```
+
+### Search & queries
+
+```bash
+# Title search
+devops search "login"
+devops search "crash" --top 50
+
+# Tag search (whole-word match)
+devops search --tag regression
+devops search "login" --tag triage      # AND combined
+
+# Raw WIQL
+devops query wiql "SELECT [System.Id] FROM WorkItems WHERE [System.State] = 'Active'"
+
+# Saved queries (stored in %AppData%\devops\queries.json)
+devops query save my-bugs --wiql "SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType]='Bug' AND [System.AssignedTo]=@me"
+devops query run my-bugs --top 20
+devops query list
+devops query delete my-bugs
+
+# Azure DevOps shared queries
+devops query shared
+devops query shared-run <query-guid>
+
+# Legacy form: type + state
+devops query bug --state active --top 5
+```
+
+### Comments
+
+```bash
+devops comment get 42
+devops comment add 42 --text "Fixed in build 42.1"
+```
+
+### Attachments
+
+```bash
+devops attachment list 42                                    # list all on a WI
+devops attachment info 42                                    # adds MIME type, size, AI-processability flags
+devops attachment info 42 <attachment-id>                    # one specific attachment
+devops attachment upload ./screenshot.png --to 42 --comment "Repro"
+devops attachment get <attachment-id> --output ./out.pdf
+devops attachment link 42 <attachment-url>
+```
+
+### Field discovery
+
+```bash
+devops fields types                # list every WI type in the project
+devops fields states bug           # valid states (highlights creation-valid ones)
+devops fields rules feature        # field rules and constraints
+devops fields bug                  # required fields with allowed values
+devops fields bug --all            # all fields, not just required
+```
+
+### Wiki
+
+```bash
+devops wiki list
+devops wiki pages /Architecture --depth 100
+devops wiki get /Architecture/Overview
+
+devops wiki search "deployment"          # ALM Search API (server-side)
+devops wiki grep "deployment"            # local download + grep, results include line numbers
+devops wiki tree                         # full tree, cached 12h
+devops wiki tree --refresh               # force refresh
+
+devops wiki create /Wiki/NewPage --content "# Heading\nBody"
+devops wiki create /Wiki/NewPage --file ./content.md --comment "Initial draft"
+devops wiki delete /Wiki/OldPage
+```
+
+### Users / identity
+
+```bash
+devops users        # project team members
+devops team         # users with assigned work items (WIQL GROUP BY)
+devops whoami       # show authenticated identity and auth mode
+```
+
+### Type / state name normalization
+
+These all resolve to the same value:
+
+| Input | Becomes |
+|---|---|
+| `user-story`, `userStory`, `UserStory`, `"User Story"` | `User Story` |
+| `in-progress`, `inProgress`, `"In Progress"` | `In Progress` |
+| `awsondev` | `AWS (on Dev)` |
+| `qapassed` | `QA Passed` |
+
+Run `devops fields types` and `devops fields states <type>` to discover what's valid in your project.
+
+---
+
+## Configuration
+
+| Path | What |
+|---|---|
+| `%AppData%\devops\config.json` | Org / project / PAT / wiki settings |
+| `%AppData%\devops\queries.json` | Locally saved WIQL queries |
+| `%LocalAppData%\DevopsManager\cache\` | Wiki tree cache (12-hour TTL) |
+
+Override config path with `--config <path>` on any command.
+
+### Environment variables
+
+- `DEVOPS_PAT` — overrides `personalAccessToken` from the config file. Takes precedence over OAuth.
+- `AZURE_TENANT_ID` / `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` — used by `azidentity` for service principal auth (CI scenarios).
+
+### Auth resolution order
+
+1. `DEVOPS_PAT` env var → PAT (Basic auth)
+2. `personalAccessToken` in config → PAT
+3. Otherwise → OAuth via `azidentity.DefaultAzureCredential` (chain: env vars → workload identity → managed identity → az CLI → azd → Az PowerShell)
+
+---
+
+## Architecture
+
+### Go version (`devops-go/`)
+
+```
+devops-go/
+├── main.go
+├── publish.bat                       # build + deploy + PATH update
+├── cmd/                              # cobra command definitions (one file per group)
+│   ├── root.go
+│   ├── list.go / get.go / create.go / update.go / state.go
+│   ├── link.go / children.go / search.go / comment.go / assign.go
+│   ├── query.go / attachment.go / fields.go / wiki.go
+│   ├── users.go / whoami.go
+└── internal/
+    ├── config/    config.go           # JSON load + auto-template
+    ├── auth/      auth.go             # PAT (Basic) or OAuth (Bearer via azidentity)
+    ├── normalize/ normalize.go        # type/state name flexibility
+    └── devops/                        # service layer
+        ├── service.go                 # HTTP client, helpers, ParsePriority/Severity
+        ├── workitems.go               # CRUD + WIQL helpers
+        ├── queries.go                 # WIQL + local query store
+        ├── users.go                   # users / team / whoami probe
+        ├── attachments.go             # upload / download / metadata / AI-processability
+        └── wiki.go                    # pages / grep / tree + cache
+```
+
+**Dependencies:** `cobra` (CLI), `azidentity`/`azcore` (OAuth). HTTP and JSON come from the standard library.
+
+**Patterns:** auth provider interface (`PATProvider` / `OAuthProvider`), JSON Patch for work item mutations, parallel batched goroutines for wiki tree traversal, in-memory token cache for the process lifetime.
+
+### .NET version (`Devops Manager/`)
+
+Original implementation. .NET 10, RestSharp, Newtonsoft.Json, async/await throughout, PAT via .NET User Secrets. See `Devops Manager/` for source.
+
+---
+
+## Troubleshooting
+
+**`command not found: devops` after first deploy** — `setx` doesn't update already-running shells. Open a fresh terminal.
+
+**`failed to acquire OAuth token: AzureCLICredential: executable not found on path`** — Install Azure CLI (`winget install Microsoft.AzureCLI`) and run `az login`. Or set `DEVOPS_PAT` to use a PAT instead.
+
+**`401 Unauthorized` (PAT mode)** — PAT expired, revoked, or lacks the required scopes. Generate a new one with Work Items + Wiki read/write.
+
+**`'organization' and 'project' must be set`** — The auto-created config template has empty values. Edit `%AppData%\devops\config.json` and fill them in.
+
+**Wiki commands fail** — Verify `wikiProject` and `wikiIdentifier` in config. Try `devops wiki list` to see what's discoverable.
+
+**Stale wiki search results** — Pass `--refresh` to bypass the 12-hour cache: `devops wiki grep "term" --refresh`.
+
+---
+
+## .NET legacy install (if you need it)
 
 ```bash
 cd "Devops Manager"
 dotnet restore
-```
-
-### 3. Configure settings
-
-Edit `appsettings.json` with your Azure DevOps details:
-
-```json
-{
-  "DevopsConfig": {
-    "Organization": "your-org",
-    "Project": "your-project",
-    "ApiVersion": "7.0",
-    "WikiProject": "your-wiki-project",
-    "WikiIdentifier": "your-wiki-id"
-  }
-}
-```
-
-### 4. Set up your Personal Access Token (PAT)
-
-Store your PAT securely using .NET User Secrets:
-
-```bash
-dotnet user-secrets set "DevopsConfig:PersonalAccessToken" "your-pat-here"
-```
-
-To view stored secrets:
-
-```bash
-dotnet user-secrets list
-```
-
-### 5. Build the project
-
-```bash
-dotnet build -c Release
-```
-
-### 6. Deploy to system PATH (Recommended)
-
-**Windows:** Run the automated publish script:
-
-```cmd
-publish.bat
-```
-
-This script will:
-- Publish the application to `%USERPROFILE%\.local\publish`
-- Add the directory to your user PATH variable
-- Make the `devops` command available system-wide
-
-**After running the script, restart your command prompt** for PATH changes to take effect.
-
-**Manual deployment:**
-
-```bash
-cd "Devops Manager"
-dotnet publish -c Release -o "%USERPROFILE%\.local\publish"
-```
-
-Then manually add `%USERPROFILE%\.local\publish` to your user PATH environment variable.
-
-## Usage
-
-**After deployment (recommended):**
-
-```bash
-devops <command> [arguments] [options]
-```
-
-**During development (from `Devops Manager/` directory):**
-
-```bash
-dotnet run -- <command> [arguments] [options]
-```
-
-**Using the published executable directly:**
-
-```bash
-%USERPROFILE%\.local\publish\devops.exe <command> [arguments] [options]
-```
-
-### Command Reference
-
-#### Work Items
-
-**List work items by type:**
-```bash
-devops list feature --top 10
-devops list bug --state active
-devops list userstory --assigned-to "user@example.com"
-```
-
-**Get work item details:**
-```bash
-devops get 42
-```
-
-**Create work items:**
-```bash
-# Bug
-devops create bug --title "Login fails" --severity high --priority 1
-
-# Feature
-devops create feature --title "User authentication" --description "Add OAuth support"
-
-# User Story
-devops create userstory --title "As a user..." --priority 2
-
-# Task
-devops create task --title "Write unit tests" --remaining-work 8
-
-# Epic
-devops create epic --title "Q1 2026 Roadmap"
-```
-
-**Update work items:**
-```bash
-devops update bug 42 --title "Updated title" --severity critical
-devops update task 100 --remaining-work 4
-```
-
-**Change work item state:**
-```bash
-devops state 42 active
-devops state 42 resolved
-```
-
-**Link work items (parent-child):**
-```bash
-devops link 10 42  # Links item 42 as a child of 10
-```
-
-**Add comments:**
-```bash
-devops comment 42 --text "This is a comment"
-```
-
-#### Search & Queries
-
-**Search by keyword:**
-```bash
-devops search "login bug"
-```
-
-**Run saved WIQL query:**
-```bash
-devops query run my-bugs
-```
-
-**Execute raw WIQL:**
-```bash
-devops query wiql "SELECT [System.Id], [System.Title] FROM WorkItems WHERE [System.WorkItemType] = 'Bug'"
-```
-
-**Manage saved queries:**
-```bash
-devops query save my-bugs "SELECT [System.Id]..."
-devops query list
-devops query delete my-bugs
-```
-
-#### Attachments
-
-**Upload and link attachment:**
-```bash
-devops attachment upload 42 ./document.pdf
-devops attachment upload 42 ./screenshot.png --comment "Error screenshot"
-```
-
-**Download attachment:**
-```bash
-devops attachment download <attachment-url> ./output.pdf
-```
-
-**List attachments:**
-```bash
-devops attachment list 42
-```
-
-#### Wiki
-
-**Get wiki page content:**
-```bash
-devops wiki get /Architecture/Overview
-```
-
-**Search wiki content:**
-```bash
-devops wiki grep "deployment" --refresh
-```
-
-**Get wiki tree structure:**
-```bash
-devops wiki tree --refresh
-```
-
-#### Help
-
-**General help:**
-```bash
-devops help
-```
-
-**Command-specific help:**
-```bash
-devops help create
-devops help query
-```
-
-## Configuration
-
-### appsettings.json
-
-Non-sensitive configuration stored in `appsettings.json`:
-
-- `Organization`: Azure DevOps organization name
-- `Project`: Default project name
-- `ApiVersion`: Azure DevOps REST API version (default: 7.0)
-- `WikiProject`: Wiki project name
-- `WikiIdentifier`: Wiki identifier
-
-### User Secrets
-
-Sensitive data (PAT) stored using .NET User Secrets:
-
-```bash
 dotnet user-secrets set "DevopsConfig:PersonalAccessToken" "<your-pat>"
+publish.bat                                  # publishes to %USERPROFILE%\.local\publish
 ```
 
-User secrets are stored at:
-- Windows: `%APPDATA%\Microsoft\UserSecrets\<user-secrets-id>\secrets.json`
-- macOS/Linux: `~/.microsoft/usersecrets/<user-secrets-id>/secrets.json`
+PAT-only (no OAuth support in this version). Edit `appsettings.json` for org/project/wiki settings.
 
-## Caching
-
-Wiki page trees are cached locally for 12 hours at:
-- Windows: `%LOCALAPPDATA%\DevopsManager\cache\`
-- macOS/Linux: `~/.local/share/DevopsManager/cache/`
-
-Use the `--refresh` flag to force a cache refresh:
-
-```bash
-devops wiki grep "search-term" --refresh
-```
-
-## Architecture
-
-### Project Structure
-
-```
-Devops Manager/
-├── Program.cs           # CLI entry point and command routing
-├── DevopsService.cs     # Azure DevOps REST API service layer
-├── DevopsConfig.cs      # Configuration POCO
-├── Enums.cs            # Work item enums and extensions
-├── JsonHelper.cs       # JSON serialization helpers
-├── QueryConfig.cs      # Saved query persistence
-└── appsettings.json    # Configuration file
-```
-
-### Dependencies
-
-- **RestSharp** (v113.1.0) - HTTP client for Azure DevOps REST API
-- **Newtonsoft.Json** (v13.0.4) - JSON serialization
-- **Microsoft.Extensions.Configuration** (v10.0.2) - Configuration management
-- **Microsoft.Extensions.Configuration.UserSecrets** (v10.0.2) - Secure credential storage
-
-### Design Patterns
-
-- **Service Layer**: `DevopsService` encapsulates all Azure DevOps API interactions
-- **Async/Await**: All I/O operations are asynchronous
-- **JSON Patch**: Work item updates use `application/json-patch+json`
-- **Parallel Processing**: `Task.WhenAll` for batch operations (wiki trees, multiple queries)
-- **Caching**: Local file-based cache with TTL for wiki data
-- **Basic Authentication**: PAT-based authentication with Base64 encoding
-
-## PAT Permissions
-
-Your Personal Access Token needs the following scopes:
-
-- **Work Items**: Read, Write, Manage
-- **Wiki**: Read, Write
-- **Code**: Read (for attachments)
-
-## Troubleshooting
-
-### "Unauthorized" errors
-- Verify your PAT is set correctly: `dotnet user-secrets list`
-- Ensure PAT has required permissions in Azure DevOps
-- Check PAT expiration date
-
-### "Project not found"
-- Verify `Organization` and `Project` in `appsettings.json`
-- Ensure you have access to the specified project
-
-### Wiki commands fail
-- Verify `WikiProject` and `WikiIdentifier` in `appsettings.json`
-- Use `--refresh` flag to bypass cache issues
-
-### Build errors
-- Ensure .NET 10.0 SDK is installed: `dotnet --version`
-- Run `dotnet restore` to restore NuGet packages
+---
 
 ## Contributing
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/my-feature`
-3. Commit your changes: `git commit -m 'Add my feature'`
-4. Push to the branch: `git push origin feature/my-feature`
-5. Submit a pull request
+1. Fork the repo
+2. Branch: `git checkout -b feature/my-thing`
+3. Commit, push, open a PR
 
-## License
-
-[Specify your license here]
-
-## Authors
-
-[Specify authors/contributors here]
-
-## Acknowledgments
-
-Built for AI agents to programmatically interact with Azure DevOps work items, wikis, and queries through a simple CLI interface.
+For Go changes, run `go build ./...` and `go vet ./...` from `devops-go/` before pushing.
