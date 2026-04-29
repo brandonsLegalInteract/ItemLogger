@@ -160,7 +160,8 @@ devops attachment link 42 <attachment-url>
 ```bash
 devops fields types                # list every WI type in the project
 devops fields states bug           # valid states (highlights creation-valid ones)
-devops fields rules feature        # field rules and constraints
+devops fields rules feature        # creation-time rules (Process API, default)
+devops fields rules feature --wit  # WIT API runtime view (may 404 on some tenants)
 devops fields bug                  # required fields with allowed values
 devops fields bug --all            # all fields, not just required
 ```

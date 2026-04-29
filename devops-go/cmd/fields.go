@@ -78,12 +78,37 @@ func newFieldsStatesCmd() *cobra.Command {
 }
 
 func newFieldsRulesCmd() *cobra.Command {
-	return &cobra.Command{
+	var useWIT bool
+
+	c := &cobra.Command{
 		Use:   "rules <type>",
 		Short: "Show field rules and constraints for a work item type",
-		Args:  cobra.ExactArgs(1),
+		Long: `Show field rules and constraints for a work item type.
+
+By default uses the Process API — returns the creation-time ruleset
+(conditions, defaults, field constraints, e.g. "Custom.FixType is required
+when System.State = 'AWS (on Prod)'") that AI agents need before calling
+'create'.
+
+Pass --wit to use the WIT API runtime view instead. Note: the WIT API rules
+endpoint is not exposed on all Azure DevOps tenants (returns 404).
+
+Examples:
+  fields rules bug
+  fields rules "User Story"
+  fields rules bug --wit`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			result, err := svc.GetWorkItemTypeRules(normalize.TypeName(args[0]))
+			typeName := normalize.TypeName(args[0])
+			var (
+				result string
+				err    error
+			)
+			if useWIT {
+				result, err = svc.GetWorkItemTypeRules(typeName)
+			} else {
+				result, err = svc.GetWorkItemTypeProcessRules(typeName)
+			}
 			if err != nil {
 				return err
 			}
@@ -91,6 +116,8 @@ func newFieldsRulesCmd() *cobra.Command {
 			return nil
 		},
 	}
+	c.Flags().BoolVar(&useWIT, "wit", false, "Use the WIT API runtime view instead of the Process API default")
+	return c
 }
 
 // handleFields is called from the parent RunE when args[0] is not a known subcommand.

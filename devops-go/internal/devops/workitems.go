@@ -195,6 +195,36 @@ func (s *Service) UpdateBug(id int, title, reproSteps string, priority int, seve
 	return s.updateWorkItemRaw(id, ops)
 }
 
+// CreateWorkItemWithFields creates a work item from an arbitrary map of field
+// reference names → values. The caller is responsible for supplying every
+// field the work item type requires (call `fields rules <type>` to discover
+// them). Field reference names look like "System.Title", "Custom.FixType",
+// "Microsoft.VSTS.Common.Priority". Empty maps are rejected.
+func (s *Service) CreateWorkItemWithFields(typeName string, fields map[string]any) (string, error) {
+	if len(fields) == 0 {
+		return "", fmt.Errorf("at least one field is required (e.g. System.Title)")
+	}
+	ops := make([]PatchOp, 0, len(fields))
+	for ref, val := range fields {
+		ops = append(ops, patchAdd("/fields/"+ref, val))
+	}
+	return s.createWorkItemRaw(typeName, ops)
+}
+
+// UpdateWorkItemWithFields updates a work item from a map of field reference
+// names → values. Uses "replace" ops, so all listed fields are overwritten;
+// fields not in the map are left untouched.
+func (s *Service) UpdateWorkItemWithFields(id int, fields map[string]any) (string, error) {
+	if len(fields) == 0 {
+		return "{}", nil
+	}
+	ops := make([]PatchOp, 0, len(fields))
+	for ref, val := range fields {
+		ops = append(ops, patchReplace("/fields/"+ref, val))
+	}
+	return s.updateWorkItemRaw(id, ops)
+}
+
 func (s *Service) SetWorkItemState(id int, state string) (string, error) {
 	return s.updateWorkItemRaw(id, []PatchOp{patchReplace("/fields/System.State", state)})
 }
